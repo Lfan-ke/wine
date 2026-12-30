@@ -703,6 +703,7 @@ typedef DWORD FLONG;
 #define PROCESSOR_ARCHITECTURE_ARM64            12
 #define PROCESSOR_ARCHITECTURE_ARM32_ON_WIN64   13
 #define PROCESSOR_ARCHITECTURE_IA32_ON_ARM64    14
+#define PROCESSOR_ARCHITECTURE_RISCV64          0x20
 #define PROCESSOR_ARCHITECTURE_UNKNOWN	0xFFFF
 
 /* dwProcessorType */
@@ -2364,6 +2365,22 @@ typedef struct _DISPATCHER_CONTEXT
     PBYTE                 NonVolatileRegisters;
 } DISPATCHER_CONTEXT, *PDISPATCHER_CONTEXT;
 
+#define NONVOL_INT_NUMREG_RISCV64 12
+#define NONVOL_FP_NUMREG_RISCV64  12
+
+#define NONVOL_INT_SIZE_RISCV64 (NONVOL_INT_NUMREG_RISCV64 * sizeof(DWORD64))
+#define NONVOL_FP_SIZE_RISCV64  (NONVOL_FP_NUMREG_RISCV64 * sizeof(double))
+
+typedef union _DISPATCHER_CONTEXT_NONVOLREG_RISCV64
+{
+    BYTE  Buffer[NONVOL_INT_SIZE_RISCV64 + NONVOL_FP_SIZE_RISCV64];
+    struct
+    {
+        DWORD64 GpNvRegs[NONVOL_INT_NUMREG_RISCV64];
+        double  FpNvRegs[NONVOL_FP_NUMREG_RISCV64];
+    } DUMMYSTRUCTNAME;
+} DISPATCHER_CONTEXT_NONVOLREG_RISCV64;
+
 typedef LONG (CALLBACK *PEXCEPTION_FILTER)(struct _EXCEPTION_POINTERS*,DWORD64);
 typedef void (CALLBACK *PTERMINATION_HANDLER)(BOOLEAN,DWORD64);
 
@@ -2818,11 +2835,7 @@ static FORCEINLINE struct _TEB * WINAPI NtCurrentTeb(void)
     return (struct _TEB *)(ULONG_PTR)_MoveFromCoprocessor(15, 0, 13, 0, 2);
 }
 #elif defined(__riscv64__)
-register struct _TEB *__wine_current_teb __asm__("tp");
-static FORCEINLINE struct _TEB * WINAPI NtCurrentTeb(void)
-{
-    return __wine_current_teb;
-}
+extern struct _TEB * WINAPI NtCurrentTeb(void);
 #elif !defined(RC_INVOKED)
 # error You must define NtCurrentTeb() for your architecture
 #endif
@@ -8270,6 +8283,10 @@ static FORCEINLINE unsigned char InterlockedCompareExchange128( volatile __int64
                           : "m" (dest[0]), "m" (dest[1]), "3" (compare[0]), "4" (compare[1]),
                             "c" (xchg_high), "b" (xchg_low) );
     return ret;
+#elif defined(__riscv64__)
+    __int128 cmp = *(__int128 *)compare;
+    return __atomic_compare_exchange_n( (__int128 *)dest, &cmp, ((__int128)xchg_high << 64) | xchg_low,
+                                        FALSE, __ATOMIC_SEQ_CST, __ATOMIC_RELAXED );
 #else
     return __sync_bool_compare_and_swap( (__int128 *)dest, *(__int128 *)compare, ((__int128)xchg_high << 64) | xchg_low );
 #endif
